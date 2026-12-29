@@ -3,6 +3,7 @@
 服务器对时的全屏时钟 —— Tauri 桌面应用,支持全屏显示与桌面浮窗。
 
 ![主窗口](docs/screenshots/main.png)
+![Tauri 原生运行](docs/screenshots/native.png)
 ![浮窗模式](docs/screenshots/float.png)
 
 ## 功能
