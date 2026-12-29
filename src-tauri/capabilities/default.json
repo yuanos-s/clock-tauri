@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "主窗口与浮窗的默认权限(窗口操作/拖动等核心能力)",
+  "windows": ["main", "float"],
+  "permissions": ["core:default"]
+}

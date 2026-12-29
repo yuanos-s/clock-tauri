@@ -1,0 +1,459 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="时钟">
+<meta name="mobile-web-app-capable" content="yes">
+<title>时钟</title>
+<style>
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+  html, body { height: 100%; background: #000; }
+  body {
+    display: flex; align-items: center; justify-content: center;
+    overflow: hidden;
+    user-select: none; -webkit-user-select: none;
+    -webkit-tap-highlight-color: transparent;
+    -webkit-font-smoothing: antialiased;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+  }
+  #time {
+    display: flex; align-items: baseline;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Helvetica Neue", Arial, sans-serif;
+    font-weight: 200;
+    font-size: 19vw;
+    font-size: min(19vw, 40vh);
+    line-height: 1;
+    color: #f5f5f7;
+    font-variant-numeric: tabular-nums;
+    font-feature-settings: "tnum" 1;
+    letter-spacing: .01em;
+    white-space: nowrap;
+  }
+  #time .c { opacity: .55; padding: 0 .055em; }
+
+  body.idle { cursor: none; }
+
+  /* 对时通知 */
+  #toast {
+    position: fixed;
+    top: calc(14px + env(safe-area-inset-top));
+    left: 50%;
+    transform: translate(-50%, -10px);
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    max-width: calc(100vw - 24px);
+    padding: 8px 16px;
+    border-radius: 999px;
+    background: rgba(28, 28, 30, .72);
+    border: 1px solid rgba(255, 255, 255, .1);
+    -webkit-backdrop-filter: blur(12px);
+    backdrop-filter: blur(12px);
+    color: rgba(255, 255, 255, .88);
+    font-size: 13px;
+    line-height: 1.2;
+    opacity: 0;
+    pointer-events: none;
+    transition: opacity .35s ease, transform .35s ease;
+    z-index: 10;
+  }
+  #toast.show { opacity: 1; transform: translate(-50%, 0); }
+  #toast .dot { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  #toast .dot.ok { background: #30d158; }
+  #toast .dot.err { background: #ff453a; }
+  #toast .dot.pending { background: #98989d; animation: pulse 1.2s ease-in-out infinite; }
+  #toast-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @keyframes pulse { 50% { opacity: .25; } }
+
+  /* 全屏按钮 */
+  #fs {
+    position: fixed;
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    right: calc(14px + env(safe-area-inset-right));
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, .1);
+    border: 1px solid rgba(255, 255, 255, .18);
+    color: rgba(255, 255, 255, .85);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font: inherit;
+    transition: opacity .35s ease, background .2s ease, color .2s ease;
+    z-index: 11;
+  }
+  #fs:hover { background: rgba(255, 255, 255, .16); color: #fff; }
+  #fs:active { transform: scale(.94); }
+  #fs:focus-visible { outline: 2px solid rgba(255, 255, 255, .5); outline-offset: 2px; }
+  #fs svg { display: block; }
+  #fs .i-min { display: none; }
+  #fs.on .i-max { display: none; }
+  #fs.on .i-min { display: block; }
+
+  /* 浮窗按钮(仅 Tauri 应用内显示) */
+  #fw {
+    position: fixed;
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    right: calc(62px + env(safe-area-inset-right));
+    width: 42px;
+    height: 42px;
+    padding: 0;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, .1);
+    border: 1px solid rgba(255, 255, 255, .18);
+    color: rgba(255, 255, 255, .85);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    font: inherit;
+    transition: background .2s ease, color .2s ease;
+    z-index: 11;
+  }
+  #fw:hover { background: rgba(255, 255, 255, .16); color: #fff; }
+  #fw:active { transform: scale(.94); }
+  #fw:focus-visible { outline: 2px solid rgba(255, 255, 255, .5); outline-offset: 2px; }
+  #fw svg { display: block; }
+
+  /* 恢复按钮(浮窗模式) */
+  #rs {
+    position: fixed;
+    top: 7px;
+    right: 9px;
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border-radius: 50%;
+    background: rgba(255, 255, 255, .14);
+    border: none;
+    color: rgba(255, 255, 255, .9);
+    display: none;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    z-index: 12;
+  }
+  #rs:hover { background: rgba(255, 255, 255, .28); }
+  #rs svg { display: block; }
+
+  /* 浮窗小窗模式 */
+  html.float-mode { background: transparent; }
+  body.float-mode {
+    background: rgba(0, 0, 0, .72);
+    border-radius: 16px;
+    box-shadow: 0 4px 20px rgba(0, 0, 0, .45);
+  }
+  body.float-mode #time {
+    font-size: 40px;
+    text-shadow: 0 1px 6px rgba(0, 0, 0, .5);
+  }
+  body.float-mode #toast {
+    top: 6px;
+    padding: 5px 10px;
+    font-size: 11px;
+    max-width: calc(100vw - 44px);
+  }
+</style>
+</head>
+<body>
+<div id="time" aria-label="时钟">
+  <span id="hh">--</span><span class="c">:</span><span id="mm">--</span><span class="c">:</span><span id="ss">--</span>
+</div>
+<div id="toast" role="status" aria-live="polite">
+  <span id="toast-dot" class="dot pending"></span>
+  <span id="toast-text"></span>
+</div>
+<button id="fs" type="button" aria-label="全屏显示" title="全屏显示">
+  <svg class="i-max" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9V4h5"/><path d="M20 9V4h-5"/><path d="M4 15v5h5"/><path d="M20 15v5h-5"/></svg>
+  <svg class="i-min" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4v5H4"/><path d="M15 4v5h5"/><path d="M9 20v-5H4"/><path d="M15 20v-5h5"/></svg>
+</button>
+<button id="fw" type="button" aria-label="浮窗显示" title="浮窗显示(主窗口缩到任务栏)">
+  <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><rect x="12" y="12" width="9" height="9" rx="1.5"/></svg>
+</button>
+<button id="rs" type="button" aria-label="恢复主窗口" title="恢复主窗口">
+  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><polyline points="4 14 10 14 10 20"/><polyline points="20 10 14 10 14 4"/><line x1="14" y1="10" x2="21" y2="3"/><line x1="3" y1="21" x2="10" y2="14"/></svg>
+</button>
+<script>
+"use strict";
+(function () {
+  var TZ_OFFSET = 8 * 3600 * 1000; // Asia/Shanghai(UTC+8,无夏令时)
+
+  var elH = document.getElementById('hh');
+  var elM = document.getElementById('mm');
+  var elS = document.getElementById('ss');
+  var cols = Array.prototype.slice.call(document.querySelectorAll('#time .c'));
+
+  var offset = 0; // 服务器时钟 - 本地时钟(毫秒)
+
+  var elToast = document.getElementById('toast');
+  var elDot = document.getElementById('toast-dot');
+  var elText = document.getElementById('toast-text');
+  var fsBtn = document.getElementById('fs');
+  var fwBtn = document.getElementById('fw');
+  var rsBtn = document.getElementById('rs');
+
+  // 运行环境:浮窗小窗模式(同一页面由浮窗窗口加载)与 Tauri 应用内
+  var FLOAT_MODE = /(?:\?|&)mode=float(?:&|$)/.test(location.search);
+  var IS_TAURI = !!(window.__TAURI && window.__TAURI.core && window.__TAURI.core.invoke);
+  var tauriFsOn = false; // Tauri 原生全屏状态
+
+  function tauriInvoke(cmd) {
+    return window.__TAURI.core.invoke(cmd);
+  }
+
+  if (FLOAT_MODE) {
+    document.documentElement.classList.add('float-mode');
+    document.body.classList.add('float-mode');
+    // 无边框小窗:整个浮窗可拖动
+    document.body.setAttribute('data-tauri-drag-region', '');
+  }
+
+  function pad(n) { return n < 10 ? '0' + n : String(n); }
+
+  /* ---------------- 对时通知 ---------------- */
+
+  var toastTimer = null;
+  function notify(text, type, hideAfter) {
+    clearTimeout(toastTimer);
+    elText.textContent = text;
+    elDot.className = 'dot ' + (type || 'pending');
+    elToast.classList.add('show');
+    toastTimer = setTimeout(function () {
+      elToast.classList.remove('show');
+    }, hideAfter || 10000);
+  }
+
+  /* ---------------- 服务器对时 ---------------- */
+
+  function withTimeout(p, ms) {
+    return new Promise(function (resolve, reject) {
+      var settled = false;
+      var timer = setTimeout(function () {
+        if (!settled) { settled = true; reject(new Error('timeout')); }
+      }, ms);
+      p.then(function (v) {
+        if (!settled) { settled = true; clearTimeout(timer); resolve(v); }
+      }, function (e) {
+        if (!settled) { settled = true; clearTimeout(timer); reject(e); }
+      });
+    });
+  }
+
+  // 主源:同源 HTTP 响应的 Date 头 = 服务器时钟(秒级精度)
+  function probeOrigin() {
+    var t0 = Date.now();
+    return withTimeout(
+      fetch(location.pathname + '?_=' + t0, { method: 'HEAD', cache: 'no-store' }),
+      2500
+    ).then(function (res) {
+      var t1 = Date.now();
+      var d = res.headers.get('date');
+      if (!d) throw new Error('no Date header');
+      var rtt = t1 - t0;
+      // Date 头在服务器发出响应那一刻生成,单程网络耗时约为 rtt/2
+      return { offset: new Date(d).getTime() - t1 + rtt / 2, rtt: rtt, src: '服务器' };
+    });
+  }
+
+  // 备源:公网时间 API(毫秒精度,支持 CORS)
+  function probeNet() {
+    var t0 = Date.now();
+    return withTimeout(
+      fetch('https://worldtimeapi.org/api/timezone/Asia/Shanghai', { cache: 'no-store' }),
+      2500
+    ).then(function (r) { return r.json(); }).then(function (j) {
+      var t1 = Date.now();
+      var srv = Date.parse(j.utc_datetime || j.datetime);
+      if (isNaN(srv)) throw new Error('bad payload');
+      var rtt = t1 - t0;
+      // 该时间在服务器处理请求时生成,取往返中点
+      return { offset: srv - (t0 + rtt / 2), rtt: rtt, src: '公网时间源' };
+    });
+  }
+
+  // 各探测 3 次,取往返延迟最小的一次,受网络抖动影响最小
+  function bestOf(probe) {
+    var attempts = [probe(), probe(), probe()];
+    return Promise.all(attempts.map(function (p) {
+      return p.catch(function () { return null; });
+    })).then(function (rs) {
+      var best = null;
+      for (var i = 0; i < rs.length; i++) {
+        if (rs[i] && (!best || rs[i].rtt < best.rtt)) best = rs[i];
+      }
+      return best;
+    });
+  }
+
+  var firstSyncDone = false;
+  var lastStatus = null; // 最近一次对时结果:'ok' | 'err'
+
+  function fmtOk(r) {
+    var parts = ['对时成功'];
+    // Date 头为秒级截断,偏差读数有 ±1 秒固有误差,仅在毫秒级时间源下报告偏差
+    if (r.src && r.src !== '服务器') {
+      parts.push(r.src);
+      var ms = Math.round(r.offset);
+      if (Math.abs(ms) < 100) {
+        parts.push('本机偏差 <0.1 秒');
+      } else {
+        var s = Math.abs(ms) / 1000;
+        parts.push('本机' + (ms > 0 ? '慢 ' : '快 ') + (s >= 10 ? s.toFixed(1) : s.toFixed(2)) + ' 秒');
+      }
+    }
+    return parts.join(' · ');
+  }
+
+  function sync() {
+    if (!firstSyncDone) notify('正在对时…', 'pending');
+    bestOf(probeOrigin)
+      .then(function (best) { return best || bestOf(probeNet); })
+      .then(function (best) {
+        firstSyncDone = true;
+        if (best) offset = best.offset;
+        var status = best ? 'ok' : 'err';
+        // 首次对时报告一次结果;之后例行成功不再弹通知(通知消掉),
+        // 仅在失败或恢复时提示
+        if (lastStatus === null || status !== lastStatus) {
+          if (best) notify(fmtOk(best), 'ok', 2000);
+          else notify('对时失败 · 暂用本机时间', 'err', 3000);
+        }
+        lastStatus = status;
+      })
+      .catch(function () {
+        firstSyncDone = true;
+        if (lastStatus !== 'err') notify('对时失败 · 暂用本机时间', 'err', 3000);
+        lastStatus = 'err';
+      });
+  }
+
+  if (typeof fetch === 'function') {
+    sync();
+    setInterval(sync, 60000);
+    document.addEventListener('visibilitychange', function () {
+      if (!document.hidden) sync();
+    });
+  }
+
+  /* ---------------- 显示 ---------------- */
+
+  var lastKey = '';
+  function render() {
+    var now = Date.now() + offset + TZ_OFFSET;
+    var d = new Date(now);
+    var key = d.getUTCHours() + ':' + d.getUTCMinutes() + ':' + d.getUTCSeconds();
+    if (key !== lastKey) {
+      lastKey = key;
+      elH.textContent = pad(d.getUTCHours());
+      elM.textContent = pad(d.getUTCMinutes());
+      elS.textContent = pad(d.getUTCSeconds());
+    }
+    // 冒号随秒呼吸
+    var o = 0.55 + 0.3 * Math.cos(2 * Math.PI * ((now % 1000) / 1000));
+    cols[0].style.opacity = o.toFixed(3);
+    cols[1].style.opacity = o.toFixed(3);
+    requestAnimationFrame(render);
+  }
+  requestAnimationFrame(render);
+
+  /* ---------------- 全屏 ---------------- */
+
+  var docEl = document.documentElement;
+  var reqFS = docEl.requestFullscreen || docEl.webkitRequestFullscreen;
+
+  function isFS() {
+    return tauriFsOn || !!(document.fullscreenElement || document.webkitFullscreenElement);
+  }
+
+  function updateFsBtn() {
+    var on = isFS();
+    fsBtn.classList.toggle('on', on);
+    fsBtn.title = on ? '退出全屏' : '全屏显示';
+    fsBtn.setAttribute('aria-label', fsBtn.title);
+  }
+
+  // iPhone Safari 不提供网页全屏 API:按钮保留,点击给出指引;
+  // 经「添加到主屏幕」以独立模式打开时,本身已无浏览器界面
+  var standalone = navigator.standalone === true ||
+    (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+
+  fsBtn.addEventListener('click', function () {
+    try {
+      // Tauri 应用内:使用原生窗口全屏(比 WebView 元素全屏更可靠)
+      if (IS_TAURI && !FLOAT_MODE) {
+        var w = window.__TAURI.window.getCurrentWindow();
+        w.isFullscreen().then(function (on) {
+          tauriFsOn = !on;
+          return w.setFullscreen(!on);
+        }).then(function () { updateFsBtn(); }).catch(function () {
+          notify('全屏切换失败', 'err', 2500);
+        });
+        return;
+      }
+      if (isFS()) {
+        (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+        return;
+      }
+      if (reqFS) {
+        var p = reqFS.call(docEl);
+        if (p && p.catch) p.catch(function () { notify('当前环境不支持全屏', 'err', 2500); });
+      } else {
+        notify('此浏览器无法网页内全屏 · 用 Safari「添加到主屏幕」可全屏打开', 'err', 4000);
+      }
+    } catch (e) { notify('当前环境不支持全屏', 'err', 2500); }
+  });
+
+  if (reqFS) {
+    document.addEventListener('fullscreenchange', updateFsBtn);
+    document.addEventListener('webkitfullscreenchange', updateFsBtn);
+    updateFsBtn();
+  } else if (standalone) {
+    // 主屏幕独立模式:已无浏览器界面,无需再切全屏
+    fsBtn.style.display = 'none';
+  } else {
+    updateFsBtn();
+  }
+
+  /* ---------------- 浮窗(仅 Tauri 应用内) ---------------- */
+
+  if (FLOAT_MODE) {
+    // 浮窗小窗:隐藏全屏/浮窗按钮,提供恢复主窗口按钮
+    fsBtn.style.display = 'none';
+    rsBtn.style.display = 'flex';
+    rsBtn.addEventListener('click', function () {
+      tauriInvoke('restore_main').catch(function () {});
+    });
+  } else if (IS_TAURI) {
+    // 主窗口:显示浮窗按钮,点击后主窗口缩到任务栏、浮窗置顶显示
+    fwBtn.style.display = 'flex';
+    fwBtn.addEventListener('click', function () {
+      tauriInvoke('show_float').catch(function () {
+        notify('浮窗启动失败', 'err', 2500);
+      });
+    });
+  }
+
+  /* 鼠标/触摸静止后隐藏光标 */
+  var hideTimer = null;
+  function poke() {
+    document.body.classList.remove('idle');
+    clearTimeout(hideTimer);
+    hideTimer = setTimeout(function () {
+      document.body.classList.add('idle');
+    }, 2500);
+  }
+  ['mousemove', 'mousedown', 'touchstart', 'keydown'].forEach(function (ev) {
+    window.addEventListener(ev, poke, { passive: true });
+  });
+  poke();
+})();
+</script>
+</body>
+</html>
